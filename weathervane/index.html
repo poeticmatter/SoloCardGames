@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Weathervane</title>
+  <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Weathervane</h1>
+    <button type="button" id="help-button">How to play</button>
+    <button type="button" id="new-game-button">New game</button>
+  </header>
+
+  <main>
+    <section id="wind" class="panel">
+      <h2>The wind wants</h2>
+      <ol id="wind-order"></ol>
+      <p id="agreement"></p>
+    </section>
+
+    <section id="lines"></section>
+
+    <section id="hand">
+      <div id="current-card"></div>
+      <div>
+        <p id="message" aria-live="polite"></p>
+        <p id="deck-count"></p>
+      </div>
+    </section>
+
+    <aside>
+      <section class="panel">
+        <h2>Gusts</h2>
+        <p id="gust-count"></p>
+        <p id="best-possible"></p>
+      </section>
+      <section class="panel">
+        <h2>Still in the deck</h2>
+        <div id="remaining"></div>
+      </section>
+      <section class="panel">
+        <h2>Your three choices</h2>
+        <dl>
+          <dt>Cap</dt><dd>Goes on the line and shows now.</dd>
+          <dt>Tuck</dt><dd>Goes just beneath the showing card, ready for the next wind.</dd>
+          <dt>Brace</dt><dd>Makes the line agree with anything until the next gust. The card never scores.</dd>
+        </dl>
+      </section>
+    </aside>
+  </main>
+
+  <template id="line-template">
+    <section class="line panel">
+      <div class="buried" data-action="tuck"></div>
+      <div class="showing" data-action="cap"></div>
+      <p class="value"></p>
+      <button type="button" data-action="cap"></button>
+      <button type="button" data-action="tuck"></button>
+      <button type="button" data-action="brace"></button>
+    </section>
+  </template>
+
+  <dialog id="help-dialog">
+    <h2>How to play</h2>
+    <p><strong>Goal:</strong> make 11 gusts (of a possible 12) before the 48 cards run out.</p>
+    <p>A <strong>gust</strong> blows when the big showing cards of all four lines agree on what the wind wants. Those four
+      cards leave, the cards beneath them show, and the wind moves on: colour, then shape, then fill, then colour again.
+      If the new cards already agree, another gust follows at once.</p>
+    <p><strong>Each turn,</strong> use the face-up card in one of three ways:</p>
+    <ul>
+      <li><strong>Cap</strong> a line: drop it on the big showing card.</li>
+      <li><strong>Tuck</strong> it just beneath: drop it on the small cards above the showing card.</li>
+      <li><strong>Brace</strong> a line: drop it on the Brace button. The line agrees with anything until the next gust,
+        but the card can never score. A winning game has room for at most four braces.</li>
+    </ul>
+    <p>You can also click the buttons under each line. A button says so when the move sets off a gust.</p>
+    <form method="dialog"><button autofocus>Close</button></form>
+  </dialog>
+
+  <dialog id="end-dialog">
+    <h2 id="end-title"></h2>
+    <p id="end-summary"></p>
+    <form method="dialog">
+      <button value="new" autofocus>New game</button>
+      <button value="replay">Replay this deck</button>
+      <button value="close">Look at the table</button>
+    </form>
+  </dialog>
+
+  <script src="../shared/random.js"></script>
+  <script src="../shared/shell.js"></script>
+  <script src="../shared/drag.js"></script>
+  <script src="engine.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+:root { --showing-width: 72px; --showing-height: 88px; --orange: #d4570a; --blue: #1d56b5; }
+
+main {
+  display: grid;
+  grid-template:
+    "wind side" auto
+    "lines side" auto
+    "hand side" auto / minmax(0, 1fr) 236px;
+  gap: 8px;
+}
+aside { grid-area: side; display: grid; gap: 8px; align-content: start; }
+p { margin: 0; }
+
+/* Wind */
+#wind { grid-area: wind; display: flex; align-items: center; gap: 12px; }
+#wind h2 { margin: 0; }
+#wind-order { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; }
+#wind-order li { padding: 3px 12px; border: 1px solid var(--line); border-radius: 14px; color: var(--muted); }
+#wind-order .is-sought { background: var(--text); border-color: var(--text); color: #fff; font-weight: 700; }
+#agreement { margin-left: auto; }
+
+/* Lines: showing cards share one row, buried cards stack away from the player above them */
+#lines { grid-area: lines; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.line { display: grid; gap: 6px; justify-items: center; border-width: 2px; }
+.line button { width: 100%; min-height: 34px; padding: 4px 8px; }
+.line button strong { margin-left: 6px; color: var(--accent); }
+.line button strong:empty { display: none; }
+.line button.causes-gust { border: 2px solid var(--accent); }
+.buried {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: 100%;
+  height: 132px;
+  border-radius: 6px;
+}
+.buried .card { flex: 0 1 24px; min-height: 0; width: var(--showing-width); margin: 0 auto; border-radius: 4px; }
+.showing {
+  position: relative;
+  width: calc(var(--showing-width) + 4px);
+  height: calc(var(--showing-height) + 4px);
+  border: 2px dashed var(--line);
+  border-radius: 8px;
+}
+.showing .card { width: var(--showing-width); height: var(--showing-height); }
+.showing:has(.card) { border-color: transparent; }
+.showing .card { margin: 0; }
+.value { font-weight: 700; }
+
+.brace {
+  position: absolute;
+  inset: auto -10px 6px;
+  border: 1px solid #55503f;
+  border-radius: 4px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* Cards */
+.card { display: grid; place-items: center; background: #fff; border: 1px solid #55503f; border-radius: 6px; }
+.symbol { aspect-ratio: 1; height: 46px; max-height: 78%; border: 5px solid currentColor; }
+.orange { color: var(--orange); }
+.blue { color: var(--blue); }
+.circle .symbol { border-radius: 50%; }
+.solid .symbol { background: currentColor; }
+.buried .symbol, .remaining-face .symbol { height: 17px; border-width: 3px; }
+
+/* Drop zones */
+.is-dragging .line { border-style: dashed; border-color: var(--accent); }
+.is-dragging .buried { background: #f0ede6; }
+.line[data-drop-action="tuck"] .buried,
+.line[data-drop-action="cap"] .showing { background: var(--accent-soft); outline: 3px solid var(--accent); }
+.line[data-drop-action="cap"] button[data-action="cap"],
+.line[data-drop-action="tuck"] button[data-action="tuck"],
+.line[data-drop-action="brace"] button[data-action="brace"] { background: var(--accent); color: #fff; }
+.line[data-drop-action] button strong { color: inherit; }
+
+.is-agreeing .showing { outline: 4px solid var(--accent); }
+.is-blowing .showing > * { transition: transform 300ms ease-in, opacity 300ms ease-in; transform: translateX(60px); opacity: 0; }
+
+/* Current card */
+#hand { grid-area: hand; display: flex; align-items: center; justify-content: center; gap: 16px; min-height: 112px; }
+#current-card { width: 80px; height: 104px; }
+#current-card .card { width: 80px; height: 104px; cursor: grab; touch-action: none; box-shadow: 3px 3px 0 #a59c8b; }
+#current-card .card:hover { outline: 3px solid var(--accent); }
+.ghost.card { width: 80px; height: 104px; }
+#message { width: 250px; min-height: 41px; }
+#deck-count { color: var(--muted); }
+
+/* Side panel */
+#gust-count { font-size: 22px; font-weight: 700; }
+#best-possible.is-lost { color: var(--danger); }
+#remaining { display: grid; grid-template-columns: repeat(4, auto); gap: 8px 6px; }
+.remaining-face { display: flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.remaining-face .card { width: 26px; height: 28px; border-radius: 4px; }
+.remaining-face.is-gone { opacity: 0.35; }
+
+@media (max-width: 760px) {
+  :root { --showing-width: 58px; --showing-height: 68px; }
+  body { padding: 6px; }
+  main { grid-template: "wind" "lines" "hand" "side" / minmax(0, 1fr); gap: 6px; }
+  #wind { flex-wrap: wrap; gap: 4px 8px; }
+  #wind-order li { padding: 2px 9px; }
+  #lines { gap: 4px; }
+  .line { padding: 4px; gap: 4px; }
+  .line button { min-height: 44px; padding: 2px; line-height: 1.15; }
+  .line button strong { display: block; margin: 0; font-size: 13px; }
+  .buried { height: 104px; }
+  .brace { inset: auto 0 4px; }
+}
