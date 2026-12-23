@@ -53,10 +53,12 @@
     face.classList.add(`is-${state}`);
     element.replaceChildren(face);
     if (state !== 'hidden') element.append(createCellTag(cell, holders));
+    const isOutOfReach = state !== 'light' && game.phase === 'turn' && !engine.isInReach(game, cell);
+    element.classList.toggle('is-out-of-reach', isOutOfReach);
     element.classList.toggle('is-picked', cell === pickedLight || cell === pendingCarry?.light);
     element.classList.toggle('can-drop', pickedLight !== null && engine.canCarry(game, pickedLight, cell));
     const descriptions = { hidden: 'dark', revealed: `open shadow ${nameCard(card)}`, light: `Light ${nameCard(card)}` };
-    element.setAttribute('aria-label', `Street ${cell + 1}: ${descriptions[state]}`);
+    element.setAttribute('aria-label', `Street ${cell + 1}: ${descriptions[state]}${isOutOfReach ? ', out of reach' : ''}`);
   }
 
   function renderLantern() {
@@ -75,7 +77,7 @@
     const fanned = selectedEmbers.length;
     const { rank } = engine.getLantern(game);
     const { success } = engine.forecastStrike(game, 0, fanned);
-    byId('power').textContent = `${fanned > 0 ? `Fanned: ${rank} − ${fanned} = ${rank - fanned}. ` : ''}${formatPercent(success)} to light any dark street.`;
+    byId('power').textContent = `${fanned > 0 ? `Fanned: ${rank} − ${fanned} = ${rank - fanned}. ` : ''}${formatPercent(success)} to light a dark street in reach.`;
   }
 
   function getEmbersHint() {
@@ -252,6 +254,11 @@
     render();
   }
 
+  function explainNoStrike(cell) {
+    if (!engine.isInReach(game, cell)) return 'Out of reach: you can only strike streets beside a Light.';
+    return `Your ${nameCard(engine.getLantern(game))} does not beat ${nameCard(game.city[cell].card)}.`;
+  }
+
   function handleCellClick(cell) {
     if (!isChoosingAction()) return;
     if (pickedLight !== null) {
@@ -262,7 +269,7 @@
     } else if (engine.canStrike(game, cell)) {
       strike(cell);
     } else {
-      showMessage(`Your ${nameCard(engine.getLantern(game))} does not beat ${nameCard(game.city[cell].card)}.`);
+      showMessage(explainNoStrike(cell));
     }
   }
 
@@ -324,7 +331,7 @@
     if (!cellElement || !isChoosingAction() || pickedLight !== null) return;
     const cell = Number(cellElement.dataset.cell);
     if (game.city[cell].state === 'light') showForecast('Drag this Light onto a neighbour to swap them (uses your Lantern and 1 Ember).');
-    else showForecast(engine.canStrike(game, cell) ? describeCell(cell) : 'Your Lantern does not beat this shadow.');
+    else showForecast(engine.canStrike(game, cell) ? describeCell(cell) : explainNoStrike(cell));
   }
 
   const isFreshDeal = () =>

@@ -117,6 +117,18 @@ test('a revealed shadow can be struck only by a lantern that beats it', () => {
   assert.deepEqual([engine.canStrike(game, 0), engine.canStrike(game, 1)], [false, true]);
 });
 
+test('any street can be struck until the first light is lit', () => {
+  const game = gameWith({ lantern: sun(1) });
+  assert.ok([...game.city.keys()].every((cell) => engine.canStrike(game, cell)));
+});
+
+test('once there is a light, only streets beside one can be struck', () => {
+  const spots = { 5: light(sun(2)), 6: revealed(moon(4)), 7: revealed(moon(4)) };
+  const game = gameWith({ lantern: sun(1), spots });
+  assert.deepEqual([...game.city.keys()].filter((cell) => engine.canStrike(game, cell)), [1, 4, 6, 9]);
+  assert.throws(() => engine.strike(game, 15));
+});
+
 test('owing more than your embers are worth loses the game', () => {
   const { game } = engine.strike(gameWith({ lantern: moon(4) }), 0);
   assert.deepEqual([game.phase, game.result.isWin, game.result.reason], ['over', false, 'embers']);
@@ -204,10 +216,9 @@ test('no card is lost or duplicated in full games', () => {
     for (let turn = 0; game.phase !== 'over'; turn++) {
       if (game.phase === 'paying') {
         game = engine.payDebt(game, engine.suggestPayment(game));
-      } else if (turn % 3 === 0 || engine.countHidden(game) === 0) {
-        game = engine.kindle(game);
       } else {
-        game = engine.strike(game, game.city.findIndex(({ state }) => state === 'hidden')).game;
+        const target = [...game.city.keys()].find((cell) => engine.canStrike(game, cell));
+        game = turn % 3 === 0 || target === undefined ? engine.kindle(game) : engine.strike(game, target).game;
       }
       assert.equal(game.city.length + game.embers.length + game.usedEmbers.length + game.stock.length, 32);
     }

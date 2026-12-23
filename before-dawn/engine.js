@@ -103,9 +103,15 @@ globalThis.BeforeDawn = (() => {
   /** An Ember is worth its rank when paying. */
   const getWorth = (cards) => cards.reduce((total, { rank }) => total + rank, 0);
 
+  /** Strikes spread from the Lights: only streets beside one are in reach, or any street before the first. */
+  function isInReach(game, cell) {
+    const isLight = (other) => game.city[other].state === 'light';
+    return getNeighbours(cell).some(isLight) || ![...game.city.keys()].some(isLight);
+  }
+
   function canStrike(game, cell) {
     const { card, state } = game.city[cell];
-    if (game.phase !== 'turn') return false;
+    if (game.phase !== 'turn' || !isInReach(game, cell)) return false;
     return state === 'hidden' || (state === 'revealed' && beats(getLantern(game), card));
   }
 
@@ -230,7 +236,7 @@ globalThis.BeforeDawn = (() => {
 
   return {
     COLOURS, RANKS, COST_PER_UNHELD_SHADOW,
-    beats, createGame, getLantern, countHidden, countUnheld, getUnheldCost, getWorth, assignHolders, getNeighbours, canStrike, canCarry,
+    beats, createGame, getLantern, countHidden, countUnheld, getUnheldCost, getWorth, assignHolders, getNeighbours, isInReach, canStrike, canCarry,
     strike, canPay, suggestPayment, payDebt, kindle, carry, getUnseenCards, forecastStrike,
   };
 })();

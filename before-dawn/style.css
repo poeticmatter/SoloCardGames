@@ -88,6 +88,7 @@ aside { grid-area: side; display: grid; gap: 8px; align-content: start; }
 .is-flipping { animation: flip 220ms ease-out; }
 @keyframes flip { from { transform: scaleX(0); } }
 
+.cell.is-out-of-reach .card { opacity: 0.4; }
 .cell.is-picked { border-color: var(--text); background: #fff; }
 .can-drop { outline: 2px dashed var(--accent); outline-offset: -2px; }
 .is-dragging .cell:not(.can-drop, :has(.is-drag-source)) { opacity: 0.55; }
