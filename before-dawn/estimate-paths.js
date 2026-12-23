@@ -1,36 +1,41 @@
 // Estimates how many ways one shuffle can play out, and what share of them win, without walking them all.
 // Knuth's method (1975): follow one random path and multiply the number of choices at each step. The average
 // of that product over many paths is exactly the number of paths, so weighting by it counts every path fairly.
-// Usage: node estimate-paths.js [seed] [seconds]
+// Usage: node estimate-paths.js [seed] [seconds] [maxKindles]
 require('../shared/random.js');
 require('./engine.js');
 
 const engine = globalThis.BeforeDawn;
-const MAX_KINDLES = 2;
 const BATCH_COUNT = 40;
-const [seed = 1, seconds = 60] = process.argv.slice(2).map(Number);
+const [seed = 1, seconds = 60, maxKindles = Infinity] = process.argv.slice(2).map(Number);
 
 const pickOne = (options) => options[Math.floor(Math.random() * options.length)];
 const indicesOf = (embers, colour) => [...embers.keys()].filter((index) => embers[index].colour === colour);
 
-// Embers of one colour are interchangeable, so only the number of each colour paid is a real choice.
-function getPayments(game) {
-  const suns = indicesOf(game.embers, 'sun');
-  const moons = indicesOf(game.embers, 'moon');
-  return Array.from({ length: game.debt + 1 }, (_, paidSuns) => paidSuns)
-    .filter((paidSuns) => paidSuns <= suns.length && game.debt - paidSuns <= moons.length)
-    .map((paidSuns) => [...suns.slice(0, paidSuns), ...moons.slice(0, game.debt - paidSuns)]);
+/** Every different mix of up to `maxSize` of these Embers. Identical cards are interchangeable. */
+function getMixes(embers, indices, maxSize) {
+  const kinds = Object.values(Object.groupBy(indices, (index) => `${embers[index].colour}${embers[index].rank}`));
+  return kinds.reduce((mixes, kind) => mixes.flatMap((mix) => {
+    const mostAdded = Math.min(kind.length, maxSize - mix.length);
+    return Array.from({ length: mostAdded + 1 }, (_, added) => [...mix, ...kind.slice(0, added)]);
+  }), [[]]);
+}
+
+// Payments that include an Ember they could do without are pointless, so they are left out.
+function getPayments({ embers, debt }) {
+  return getMixes(embers, [...embers.keys()], debt).filter((payment) => {
+    const worth = engine.getWorth(payment.map((index) => embers[index]));
+    return worth >= debt && payment.every((index) => worth - embers[index].rank < debt);
+  });
 }
 
 // Carry is left out, and the Lantern is never fanned below 0 because 0 already beats everything.
 function getMoves(game, kindles) {
   const { colour, rank } = engine.getLantern(game);
-  const mostFanned = Math.min(rank, indicesOf(game.embers, colour).length);
-  const strikes = [...game.city.keys()].filter((cell) => engine.canStrike(game, cell)).flatMap((cell) => {
-    const fanChoices = game.city[cell].state === 'hidden' ? mostFanned + 1 : 1;
-    return Array.from({ length: fanChoices }, (_, fanned) => ({ cell, fanned }));
-  });
-  return kindles < MAX_KINDLES ? [...strikes, { isKindle: true }] : strikes;
+  const fuels = getMixes(game.embers, indicesOf(game.embers, colour), rank);
+  const strikes = [...game.city.keys()].filter((cell) => engine.canStrike(game, cell)).flatMap((cell) =>
+    (game.city[cell].state === 'hidden' ? fuels : [[]]).map((fuel) => ({ cell, fuel })));
+  return kindles < maxKindles || strikes.length === 0 ? [...strikes, { isKindle: true }] : strikes;
 }
 
 function followRandomPath(start) {
@@ -51,10 +56,9 @@ function followRandomPath(start) {
       path.kindles++;
       continue;
     }
-    const fuel = indicesOf(game.embers, engine.getLantern(game).colour).slice(0, choice.fanned);
-    const { game: next, outcome } = engine.strike(game, choice.cell, fuel);
+    const { game: next, outcome } = engine.strike(game, choice.cell, choice.fuel);
     game = next;
-    path.fanned += choice.fanned;
+    path.fanned += choice.fuel.length;
     if (!outcome.isLit) path.failures++;
   }
   return { ...path, result: game.result };
@@ -68,7 +72,7 @@ function addPath(totals, path) {
   addTo(totals, 'all', path.weight);
   addTo(totals, `ending ${ending}`, path.weight);
   addTo(totals, `random play ${ending}`, 1);
-  const groups = [`kindles ${path.kindles}`, `fanned ${Math.min(path.fanned, 6)}`, `failures ${Math.min(path.failures, 6)}`];
+  const groups = [`kindles ${String(path.kindles).padStart(2)}`, `fanned ${Math.min(path.fanned, 6)}`, `failures ${Math.min(path.failures, 6)}`];
   groups.forEach((group) => {
     addTo(totals, `all | ${group}`, path.weight);
     if (path.result.isWin) addTo(totals, `win | ${group}`, path.weight);
@@ -101,7 +105,7 @@ const percent = ({ estimate, error }) => `${(estimate * 100).toFixed(2)}% ± ${(
 const total = estimateRatio(batches, 'all', 'samples');
 console.log(`Deck ${seed}: ${samples} random paths. Error margins are two standard errors.`);
 console.log(`Total paths: ${total.estimate.toExponential(2)} ± ${(2 * total.error).toExponential(1)}`);
-['win', 'embers', 'dawn', 'stock'].forEach((ending) => {
+['win', 'embers', 'dawn'].forEach((ending) => {
   console.log(`${ending.padEnd(7)} share of all paths ${percent(estimateRatio(batches, `ending ${ending}`, 'all')).padEnd(18)}`
     + ` random play ${percent(estimateRatio(batches, `random play ${ending}`, 'samples'))}`);
 });

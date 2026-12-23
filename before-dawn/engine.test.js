@@ -42,7 +42,7 @@ test('a successful strike turns the lantern into a light and the shadow into an 
   assert.deepEqual(game.embers, [moon(4)]);
 });
 
-test('a failed strike puts the lantern at the bottom of the stock and charges 3 embers per unheld shadow', () => {
+test('a failed strike puts the lantern at the bottom of the stock and charges 3 per unheld shadow', () => {
   const start = gameWith({ lantern: sun(2), spots: { 0: hidden(moon(1)), 9: revealed(moon(3)) }, embers: Array(7).fill(sun(1)) });
   const { game } = engine.strike(start, 0);
   assert.deepEqual(game.stock[0], sun(2));
@@ -56,10 +56,12 @@ test('a light holds an adjacent shadow it does not beat', () => {
   assert.equal(game.phase, 'turn');
 });
 
-test('a light holds only as many adjacent shadows as its rank', () => {
-  const around = { 1: revealed(sun(1)), 4: revealed(sun(1)), 6: revealed(sun(1)), 9: revealed(sun(1)) };
-  assert.equal(engine.countUnheld(gameWith({ lantern: sun(1), spots: { ...around, 5: light(moon(3)) } })), 1);
-  assert.equal(engine.countUnheld(gameWith({ lantern: sun(1), spots: { ...around, 5: light(moon(4)) } })), 0);
+test('a light holds shadows adding up to its rank or less', () => {
+  const around = { 1: revealed(sun(1)), 4: revealed(sun(3)), 6: revealed(sun(2)) };
+  const heldBy = (card) => [...engine.assignHolders(gameWith({ lantern: sun(1), spots: { ...around, 5: light(card) } }).city).keys()];
+  assert.equal(heldBy(moon(4)).length, 2);
+  assert.deepEqual(heldBy(moon(3)).toSorted(), [1, 6]);
+  assert.deepEqual(heldBy(moon(1)), [1]);
 });
 
 test('a light cannot hold a shadow of its own colour', () => {
@@ -68,8 +70,8 @@ test('a light cannot hold a shadow of its own colour', () => {
 });
 
 test('lights share shadows so that as many as possible are held', () => {
-  // Street 1 touches both lights, street 4 only the light on 0; each light can hold just one.
-  const spots = { 0: light(sun(1)), 2: light(sun(1)), 1: revealed(moon(4)), 4: revealed(moon(4)) };
+  // Street 1 touches both lights, street 4 only the light on 0; each light has room for just one.
+  const spots = { 0: light(sun(3)), 2: light(sun(3)), 1: revealed(moon(3)), 4: revealed(moon(3)) };
   assert.deepEqual([...engine.assignHolders(gameWith({ lantern: sun(1), spots }).city)].toSorted(), [[1, 2], [4, 0]]);
 });
 
@@ -77,16 +79,22 @@ test('holding matches an exhaustive search on random cities', () => {
   const holdMost = (city, shadows, room) => {
     if (shadows.length === 0) return 0;
     const [shadow, ...others] = shadows;
+    const { colour, rank } = city[shadow].card;
     const lights = engine.getNeighbours(shadow).filter((cell) =>
-      city[cell].state === 'light' && city[cell].card.colour !== city[shadow].card.colour && room[cell] > 0);
+      city[cell].state === 'light' && city[cell].card.colour !== colour && room[cell] >= rank);
     return Math.max(holdMost(city, others, room),
-      ...lights.map((cell) => 1 + holdMost(city, others, { ...room, [cell]: room[cell] - 1 })));
+      ...lights.map((cell) => 1 + holdMost(city, others, { ...room, [cell]: room[cell] - rank })));
   };
-  for (let seed = 0; seed < 200; seed++) {
-    const states = ['light', 'hidden', 'revealed', 'revealed'];
+  for (let seed = 0; seed < 300; seed++) {
+    const states = ['light', seed % 2 ? 'light' : 'hidden', 'revealed', 'revealed'];
     const city = engine.createGame(seed).city.map(({ card }, cell) => ({ card, state: states[(seed * 7 + cell * cell + card.rank) % 4] }));
     const shadows = [...city.keys()].filter((cell) => city[cell].state === 'revealed');
-    assert.equal(engine.assignHolders(city).size, holdMost(city, shadows, city.map(({ card }) => card.rank)));
+    const holders = engine.assignHolders(city);
+    assert.equal(holders.size, holdMost(city, shadows, city.map(({ card }) => card.rank)));
+    city.forEach(({ card }, cell) => {
+      const load = engine.getWorth([...holders].filter(([, holder]) => holder === cell).map(([shadow]) => city[shadow].card));
+      assert.ok(load <= card.rank);
+    });
   }
 });
 
@@ -109,13 +117,13 @@ test('a revealed shadow can be struck only by a lantern that beats it', () => {
   assert.deepEqual([engine.canStrike(game, 0), engine.canStrike(game, 1)], [false, true]);
 });
 
-test('owing more embers than you have loses the game', () => {
+test('owing more than your embers are worth loses the game', () => {
   const { game } = engine.strike(gameWith({ lantern: moon(4) }), 0);
   assert.deepEqual([game.phase, game.result.isWin, game.result.reason], ['over', false, 'embers']);
 });
 
-test('owing exactly every ember pays them without asking', () => {
-  const { game } = engine.strike(gameWith({ lantern: moon(4), embers: [sun(1), sun(1), sun(1)] }), 0);
+test('owing exactly what your embers are worth pays them without asking', () => {
+  const { game } = engine.strike(gameWith({ lantern: moon(4), embers: [sun(1), moon(2)] }), 0);
   assert.deepEqual([game.phase, game.embers.length], ['turn', 0]);
 });
 
@@ -128,31 +136,51 @@ test('carrying swaps a light with a hidden neighbour and pays an ember', () => {
   assert.deepEqual(game.stock, [moon(1), sun(1), sun(1)]);
 });
 
-test('dawn breaks at four hidden shadows and charges for the unheld ones', () => {
-  const spots = { 0: hidden(moon(4)), 12: hidden(moon(1)), 13: hidden(moon(1)), 14: hidden(moon(1)), 15: hidden(moon(1)) };
-  const embers = [sun(1), sun(1), sun(1), sun(1)];
-  const wellLit = engine.strike(gameWith({ lantern: sun(1), spots, embers, filler: light(sun(4)) }), 0).game;
-  assert.deepEqual(wellLit.result, { isWin: true, reason: 'dawn', cost: 0, score: 5 });
-  const poorlyLit = engine.strike(gameWith({ lantern: sun(1), spots, embers: [], filler: revealed(moon(4)) }), 0).game;
-  assert.equal(poorlyLit.result.isWin, false);
+test('the game goes on while the stock lasts, even with every street turned over', () => {
+  const start = gameWith({ lantern: sun(1), spots: { 0: hidden(moon(4)) }, filler: light(sun(4)) });
+  const { game } = engine.strike(start, 0);
+  assert.deepEqual([engine.countHidden(game), game.phase], [0, 'turn']);
+});
+
+test('dawn breaks when the stock runs out, turning over every hidden street', () => {
+  const spots = { 0: hidden(moon(4)), 13: hidden(moon(1)), 15: hidden(moon(1)) };
+  const lastCard = { stock: [sun(1)], unseenStock: 0 };
+  const wellLit = { ...gameWith({ lantern: sun(1), spots, embers: [sun(1), sun(2)], filler: light(sun(4)) }), ...lastCard };
+  assert.deepEqual(engine.strike(wellLit, 0).game.result, { isWin: true, reason: 'dawn', cost: 0, score: 7 });
+  const oneUnheld = { ...wellLit, city: wellLit.city.with(15, hidden(sun(1))) };
+  assert.deepEqual(engine.strike(oneUnheld, 0).game.result, { isWin: true, reason: 'dawn', cost: 3, score: 4 });
+});
+
+test('kindling the last stock card brings dawn', () => {
+  const start = { ...gameWith({ lantern: sun(1) }), stock: [sun(1)], unseenStock: 0 };
+  const { result, city } = engine.kindle(start);
+  assert.deepEqual([result.reason, result.isWin, result.cost], ['dawn', false, 48]);
+  assert.ok(city.every(({ state }) => state === 'revealed'));
+});
+
+test('embers that do not cover the debt are refused', () => {
+  const { game } = engine.strike(gameWith({ lantern: sun(4), embers: [sun(2), moon(3)] }), 0);
+  assert.throws(() => engine.payDebt(game, [0]));
+});
+
+test('the suggested payment wastes as little as possible, then uses the fewest cards', () => {
+  const suggest = (ranks) => engine.suggestPayment({ embers: ranks.map(sun), debt: 3 }).toSorted();
+  assert.deepEqual(suggest([4, 1, 2]), [1, 2]);
+  assert.deepEqual(suggest([1, 2, 3]), [2]);
+  assert.deepEqual(suggest([4, 2, 2]).length, 1);
 });
 
 test('paying a debt turns the chosen embers face down and leaves the stock alone', () => {
   const { game: owing } = engine.strike(gameWith({ lantern: sun(4), embers: [sun(2), moon(3), sun(3), moon(4)] }), 0);
-  const paid = engine.payDebt(owing, [1, 2, 3]);
-  assert.deepEqual([paid.embers, paid.usedEmbers], [[sun(2)], [moon(3), sun(3), moon(4)]]);
+  const paid = engine.payDebt(owing, [1]);
+  assert.deepEqual([paid.embers, paid.usedEmbers], [[sun(2), sun(3), moon(4)], [moon(3)]]);
   assert.deepEqual(paid.stock, owing.stock);
-});
-
-test('kindling the last stock card loses', () => {
-  const start = { ...gameWith({ lantern: sun(1) }), stock: [sun(1)], unseenStock: 0 };
-  assert.equal(engine.kindle(start).result.reason, 'stock');
 });
 
 test('returned cards no longer count as unseen', () => {
   const start = gameWith({ lantern: sun(4), embers: Array(4).fill(sun(2)) });
   const { game } = engine.strike(start, 0);
-  assert.equal(engine.getUnseenCards(engine.payDebt(game, [0, 1, 2])).length, 15 + 1);
+  assert.equal(engine.getUnseenCards(engine.payDebt(game, [0, 1])).length, 15 + 1);
 });
 
 test('the forecast counts unseen cards and what a failure would cost at that street', () => {
@@ -175,8 +203,8 @@ test('no card is lost or duplicated in full games', () => {
     let game = engine.createGame(seed);
     for (let turn = 0; game.phase !== 'over'; turn++) {
       if (game.phase === 'paying') {
-        game = engine.payDebt(game, Array.from({ length: game.debt }, (_, index) => index));
-      } else if (turn % 3 === 0) {
+        game = engine.payDebt(game, engine.suggestPayment(game));
+      } else if (turn % 3 === 0 || engine.countHidden(game) === 0) {
         game = engine.kindle(game);
       } else {
         game = engine.strike(game, game.city.findIndex(({ state }) => state === 'hidden')).game;

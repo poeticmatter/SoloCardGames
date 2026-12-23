@@ -1,13 +1,13 @@
 (() => {
   const engine = globalThis.BeforeDawn;
-  const { formatPercent, formatEmbers, nameCard, describeForecast, describeStrike, describeResult } = globalThis.BeforeDawnMessages;
+  const { formatPercent, nameCard, describeForecast, describeStrike, describeResult } = globalThis.BeforeDawnMessages;
   const { createSeed } = globalThis.SoloRandom;
   const { byId, createElement, createStore, createPacer, setUpDialogs, showEndDialog } = globalThis.SoloShell;
   const READ_REVEAL_MS = 900;
   const READ_DAWN_MS = 1200;
   const START_MESSAGE = 'Drag your Lantern onto a dark street to strike it, or onto your Embers to keep it.';
 
-  const store = createStore('before-dawn-game-v5');
+  const store = createStore('before-dawn-game-v6');
   const pacer = createPacer();
   const cellElements = Array.from({ length: 16 }, (_, cell) => createCellElement(cell));
   let game = store.load() ?? engine.createGame(createSeed());
@@ -16,7 +16,8 @@
   let pickedLight = null; // chosen by click, waiting for a neighbour to swap with
   let pendingCarry = null; // a chosen swap, waiting for its Ember
 
-  const getOwed = () => (pendingCarry ? 1 : game.debt);
+  const isPaying = () => !isResolving && (pendingCarry !== null || game.phase === 'paying');
+  const getSelectedWorth = () => engine.getWorth(selectedEmbers.map((index) => game.embers[index]));
   const isChoosingAction = () => !isResolving && !pendingCarry && game.phase === 'turn';
 
   function createCellElement(cell) {
@@ -40,10 +41,10 @@
   function createCellTag(cell, holders) {
     const { card, state } = game.city[cell];
     if (state === 'light') {
-      const heldCount = [...holders.values()].filter((light) => light === cell).length;
-      return createElement('span', 'tag is-capacity', `${heldCount}/${card.rank} ${card.colour === 'sun' ? 'Moon' : 'Sun'}`);
+      const heldShadows = [...holders].filter(([, light]) => light === cell).map(([shadow]) => game.city[shadow].card);
+      return createElement('span', 'tag is-capacity', `${engine.getWorth(heldShadows)}/${card.rank} ${card.colour === 'sun' ? 'Moon' : 'Sun'}`);
     }
-    return holders.has(cell) ? createElement('span', 'tag', 'held') : createElement('span', 'tag is-unheld', `costs ${engine.EMBERS_PER_UNHELD_SHADOW}`);
+    return holders.has(cell) ? createElement('span', 'tag', 'held') : createElement('span', 'tag is-unheld', `costs ${engine.COST_PER_UNHELD_SHADOW}`);
   }
 
   function renderCell(element, cell, holders) {
@@ -62,9 +63,13 @@
     const isShown = !isResolving && game.phase === 'turn';
     byId('kindle-button').disabled = !isChoosingAction();
     byId('lantern').replaceChildren(...(isShown ? [createCardElement(engine.getLantern(game))] : []));
-    byId('stock-count').textContent = `${game.stock.length} cards in the stock`;
+    byId('stock-count').textContent = game.stock.length === 1 ? 'Last card before dawn' : `${game.stock.length} cards in the stock`;
     if (!isChoosingAction()) {
       byId('power').textContent = '';
+      return;
+    }
+    if (engine.countHidden(game) === 0) {
+      byId('power').textContent = 'No dark streets left.';
       return;
     }
     const fanned = selectedEmbers.length;
@@ -76,7 +81,7 @@
   function getEmbersHint() {
     if (isResolving || game.phase === 'over') return '';
     if (pendingCarry) return 'Choose the Ember to pay for this swap.';
-    if (game.phase === 'paying') return `Choose ${formatEmbers(game.debt)} to pay. Some are picked for you; only their colour matters.`;
+    if (game.phase === 'paying') return `You owe ${game.debt}. Each Ember is worth its number, and any excess is lost.`;
     const { colour } = engine.getLantern(game);
     return game.embers.some((ember) => ember.colour === colour)
       ? `Click ${colour === 'sun' ? 'Sun' : 'Moon'} Embers to burn them: each lowers your Lantern by 1 when you strike.`
@@ -90,33 +95,32 @@
   }
 
   function renderEmbers() {
-    const owed = getOwed();
-    const isPaying = owed > 0 && !isResolving;
+    const isChoosingPayment = isPaying();
     const order = [...game.embers.keys()].sort((first, second) => {
       const [a, b] = [game.embers[first], game.embers[second]];
       return a.colour.localeCompare(b.colour) || a.rank - b.rank;
     });
     const usedCount = game.usedEmbers.length;
-    byId('ember-count').textContent = usedCount > 0 ? `${game.embers.length} (${usedCount} used)` : game.embers.length;
+    byId('ember-count').textContent = `worth ${engine.getWorth(game.embers)}${usedCount > 0 ? ` (${usedCount} used)` : ''}`;
     byId('embers').replaceChildren(...order.map((index) => {
       const ember = createCardElement(game.embers[index]);
       const button = createElement('button', 'ember');
       const isSelected = selectedEmbers.includes(index);
       button.type = 'button';
       button.dataset.ember = index;
-      button.disabled = !isPaying && !(isChoosingAction() && game.embers[index].colour === engine.getLantern(game).colour);
+      button.disabled = !isChoosingPayment && !(isChoosingAction() && game.embers[index].colour === engine.getLantern(game).colour);
       button.setAttribute('aria-pressed', isSelected);
       button.setAttribute('aria-label', `Ember ${nameCard(game.embers[index])}`);
       button.append(ember);
       button.addEventListener('click', () => toggleEmber(index));
       return button;
     }), ...game.usedEmbers.map(createUsedEmber));
-    byId('payment').hidden = !isPaying;
-    byId('pay-button').textContent = `Pay ${formatEmbers(owed)}`;
-    byId('pay-button').disabled = selectedEmbers.length !== owed;
+    byId('payment').hidden = !isChoosingPayment;
+    byId('pay-button').textContent = pendingCarry ? 'Pay 1 Ember' : `Pay ${getSelectedWorth()} of ${game.debt} owed`;
+    byId('pay-button').disabled = pendingCarry ? selectedEmbers.length !== 1 : !engine.canPay(game, selectedEmbers);
     byId('cancel-button').hidden = !pendingCarry;
     byId('embers-hint').textContent = getEmbersHint();
-    byId('embers-area').classList.toggle('is-paying', isPaying);
+    byId('embers-area').classList.toggle('is-paying', isChoosingPayment);
   }
 
   function renderUnseen() {
@@ -141,25 +145,20 @@
     renderLantern();
     renderEmbers();
     renderUnseen();
-    const isOver = game.phase === 'over';
-    const streetsLeft = engine.countHidden(game) - engine.HIDDEN_AT_DAWN;
-    byId('dawn-count').textContent = isOver ? 'The game is over.' : `${streetsLeft} more dark street${streetsLeft === 1 ? '' : 's'} to turn over`;
-    byId('unheld-count').textContent = `Open shadows not held: ${engine.countUnheld(game)} (${formatEmbers(engine.getUnheldCost(game))})`;
+    const darkStreets = engine.countHidden(game);
+    byId('dawn-count').textContent = game.phase === 'over' ? 'The game is over.' : `${darkStreets} dark street${darkStreets === 1 ? '' : 's'} left`;
+    byId('unheld-count').textContent = `Open shadows not held: ${engine.countUnheld(game)} (cost ${engine.getUnheldCost(game)})`;
   }
 
   const showMessage = (text) => { byId('message').textContent = text; };
   const showForecast = (text) => { byId('forecast').textContent = text; };
 
-  // Suggests the colour the player has most of, to keep both colours available for fanning.
-  function suggestPayment(count) {
-    const countColour = (index) => game.embers.filter(({ colour }) => colour === game.embers[index].colour).length;
-    return [...game.embers.keys()].sort((a, b) => countColour(b) - countColour(a)).slice(0, count);
-  }
+  const findWeakestEmber = () =>
+    game.embers.reduce((weakest, { rank }, index) => (rank < game.embers[weakest].rank ? index : weakest), 0);
 
   function toggleEmber(index) {
-    const owed = getOwed();
     if (selectedEmbers.includes(index)) selectedEmbers = selectedEmbers.filter((selected) => selected !== index);
-    else selectedEmbers = owed > 0 ? [...selectedEmbers, index].slice(-owed) : [...selectedEmbers, index];
+    else selectedEmbers = pendingCarry ? [index] : [...selectedEmbers, index];
     render();
     byId('embers').querySelector(`[data-ember="${index}"]`)?.focus();
   }
@@ -171,7 +170,7 @@
     isResolving = false;
     pickedLight = null;
     pendingCarry = null;
-    selectedEmbers = game.phase === 'paying' ? suggestPayment(game.debt) : [];
+    selectedEmbers = game.phase === 'paying' ? engine.suggestPayment(game) : [];
     render();
     if (game.phase === 'over') showResult();
   }
@@ -179,7 +178,7 @@
   async function showResult() {
     const { title, summary } = describeResult(game.result);
     if (game.result.reason === 'dawn') {
-      showMessage('Dawn breaks. The last four streets are turned over.');
+      showMessage('Dawn breaks. Every dark street is turned over.');
       pacer.startTurn();
       isResolving = true;
       await pacer.pause(READ_DAWN_MS);
@@ -222,7 +221,7 @@
   function proposeCarry(light, target) {
     pickedLight = null;
     pendingCarry = { light, target };
-    selectedEmbers = suggestPayment(1);
+    selectedEmbers = [findWeakestEmber()];
     showMessage(`Swap ${nameCard(game.city[light].card)} with its neighbour: this uses your Lantern and 1 Ember.`);
     render();
   }
@@ -269,8 +268,8 @@
 
   function describeCell(cell) {
     if (game.city[cell].state !== 'hidden') return 'A sure strike: your Lantern beats this shadow.';
-    const embersLeft = game.embers.length - selectedEmbers.length;
-    return describeForecast(engine.forecastStrike(game, cell, selectedEmbers.length), embersLeft);
+    const worthLeft = engine.getWorth(game.embers) - getSelectedWorth();
+    return describeForecast(engine.forecastStrike(game, cell, selectedEmbers.length), worthLeft);
   }
 
   const getDraggedLight = (source) => source.closest('.cell') && Number(source.closest('.cell').dataset.cell);
@@ -328,6 +327,9 @@
     else showForecast(engine.canStrike(game, cell) ? describeCell(cell) : 'Your Lantern does not beat this shadow.');
   }
 
+  const isFreshDeal = () =>
+    engine.countHidden(game) === cellElements.length && game.stock.length === engine.createGame(game.seed).stock.length;
+
   function startGame(seed) {
     if (isResolving) return;
     commitQuietTurn(engine.createGame(seed), START_MESSAGE);
@@ -352,11 +354,11 @@
   byId('pay-button').addEventListener('click', pay);
   byId('cancel-button').addEventListener('click', clearCarry);
   setUpDialogs({
-    isUnderway: () => game.phase !== 'over' && engine.countHidden(game) < cellElements.length,
+    isUnderway: () => game.phase !== 'over' && !isFreshDeal(),
     startNewGame: () => startGame(createSeed()),
     replayDeck: () => startGame(game.seed),
   });
-  if (game.phase === 'paying') selectedEmbers = suggestPayment(game.debt);
+  if (game.phase === 'paying') selectedEmbers = engine.suggestPayment(game);
   showMessage(START_MESSAGE);
   render();
 })();

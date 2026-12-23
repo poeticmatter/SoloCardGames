@@ -53,31 +53,32 @@
       <section class="panel">
         <h2>Low strikes, high holds</h2>
         <p>A lower rank beats a higher one. Equal ranks beat only in the same colour.</p>
-        <p>A Light holds open shadows beside it, of the <strong>opposite colour</strong> only, up to its number.</p>
+        <p>A Light holds open shadows beside it, of the <strong>opposite colour</strong> only, adding up to its number or less.</p>
       </section>
     </aside>
   </main>
 
   <dialog id="help-dialog">
     <h2>How to play</h2>
-    <p><strong>Goal:</strong> light the city until only 4 streets are still dark. Dawn then turns those over, and you
-      win if you can pay 3 Embers for every shadow that no Light holds.</p>
+    <p><strong>Goal:</strong> survive until the stock runs out. Dawn then turns over every street that is still dark, and
+      you win if your Embers can pay 3 for every shadow that no Light holds. Your score is what they are worth after that.</p>
+    <p><strong>Paying:</strong> each Ember is worth its number, so a 3 pays for one shadow by itself. Excess is lost.</p>
     <p><strong>Each turn</strong> you use your Lantern card in one of three ways:</p>
     <ul>
       <li><strong>Strike:</strong> drop it on a dark street. If it beats the shadow there, it stays as a Light and the
-        shadow becomes an Ember. If not, the shadow is out in the open and you pay 3 Embers for <em>every</em> open
+        shadow becomes an Ember. If not, the shadow is out in the open and you pay 3 for <em>every</em> open
         shadow that isn't held. You can also strike an open shadow that your Lantern beats.</li>
       <li><strong>Kindle:</strong> drop it on your Embers to keep it.</li>
-      <li><strong>Carry:</strong> drag a Light onto a card next to it to swap them. This uses up the Lantern and costs 1 Ember.</li>
+      <li><strong>Carry:</strong> drag a Light onto a card next to it to swap them. This uses up the Lantern and costs any 1 Ember.</li>
     </ul>
     <p><strong>Fanning:</strong> before striking a dark street, click Embers of the Lantern's colour. Each one burned lowers its rank by 1, even below 1. This only affects the strike.</p>
     <p><strong>Beating:</strong> a lower rank beats a higher one. Equal ranks beat only in the same colour.</p>
     <p><strong>Holding:</strong> a Light holds open shadows of the <strong>opposite colour</strong> directly beside it
-      (not diagonally), as many as its printed number. It doesn't need to beat them. "1/3 Moon" under a Light means it
-      holds one of the three Moon shadows it could. Held shadows cost nothing, and the game always holds as many as possible for you.</p>
+      (not diagonally), as long as their numbers add up to its own or less. A 4 can hold a 1 and a 3. "3/4 Moon" under a
+      Light means it holds Moon shadows adding up to 3 and has room for 1 more. Held shadows cost nothing, and the game always holds as many as possible for you.</p>
     <p><strong>Used Embers:</strong> an Ember you burn or pay is turned face down and stays used for the rest of the game. It never goes back to the stock.</p>
     <p><strong>The stock:</strong> only a Lantern that fails a strike or carries a Light goes back, to the bottom.
-      You lose if you can't pay, or if the stock is empty when you need a Lantern.</p>
+      You lose as soon as you can't pay.</p>
     <form method="dialog"><button autofocus>Close</button></form>
   </dialog>
 

@@ -5,8 +5,7 @@ globalThis.BeforeDawn = (() => {
   const GRID_SIZE = 4;
   const CITY_SIZE = GRID_SIZE ** 2;
   const STARTING_EMBERS = 2;
-  const HIDDEN_AT_DAWN = 4;
-  const EMBERS_PER_UNHELD_SHADOW = 3;
+  const COST_PER_UNHELD_SHADOW = 3;
 
   const beats = (attacker, defender) =>
     attacker.rank < defender.rank || (attacker.rank === defender.rank && attacker.colour === defender.colour);
@@ -18,6 +17,7 @@ globalThis.BeforeDawn = (() => {
    * stock: the last card is the top, which is the current Lantern
    * unseenStock: how many cards at the top of the stock have never been face up (Lantern included)
    * phase: 'turn' | 'paying' | 'over'
+   * debt: the worth of Embers owed while paying
    */
   function createGame(seed) {
     const faces = COLOURS.flatMap((colour) => RANKS.map((rank) => ({ colour, rank })));
@@ -50,38 +50,58 @@ globalThis.BeforeDawn = (() => {
     ].filter((neighbour) => neighbour !== false);
   }
 
+  const canHold = (light, shadow) => light.colour !== shadow.colour && light.rank >= shadow.rank;
+
+  /** Every group of these shadow cells whose ranks add up to no more than `capacity`. */
+  function getHoldableGroups(city, cells, capacity) {
+    return cells.reduce((groups, cell) => {
+      const withCell = groups
+        .filter(({ load }) => load + city[cell].card.rank <= capacity)
+        .map((group) => ({ cells: [...group.cells, cell], load: group.load + city[cell].card.rank }));
+      return [...groups, ...withCell];
+    }, [{ cells: [], load: 0 }]);
+  }
+
   /**
-   * Holds as many revealed shadows as possible. Each Light holds up to its rank in adjacent
-   * shadows of the opposite colour.
+   * Holds as many revealed shadows as possible. A Light holds adjacent shadows of the opposite colour
+   * whose ranks add up to its own rank or less.
    * Returns a Map from each held shadow's cell to the cell of the Light holding it.
    */
   function assignHolders(city) {
-    const holders = new Map();
-    const getHeldBy = (light) => [...holders.keys()].filter((shadow) => holders.get(shadow) === light);
+    const lights = [...city.keys()].filter((cell) => city[cell].state === 'light').map((cell) => ({
+      cell,
+      candidates: getNeighbours(cell).filter((other) =>
+        city[other].state === 'revealed' && canHold(city[cell].card, city[other].card)),
+    })).filter(({ candidates }) => candidates.length > 0);
+    const solved = new Map();
 
-    // A full Light can still take a shadow if one it already holds can move to another Light.
-    function tryToHold(shadow, triedLights) {
-      return getNeighbours(shadow).some((light) => {
-        const canHold = city[light].state === 'light' && city[light].card.colour !== city[shadow].card.colour;
-        if (!canHold || triedLights.has(light)) return false;
-        triedLights.add(light);
-        const held = getHeldBy(light);
-        const hasRoom = held.length < city[light].card.rank || held.some((other) => tryToHold(other, triedLights));
-        if (hasRoom) holders.set(shadow, light);
-        return hasRoom;
-      });
+    // Tries every group for each Light in turn. Only shadows that later Lights could also hold affect the rest.
+    function holdMost(index, taken) {
+      if (index === lights.length) return [];
+      const contested = taken.filter((shadow) => lights.slice(index).some(({ candidates }) => candidates.includes(shadow)));
+      const key = `${index}:${contested.toSorted((a, b) => a - b)}`;
+      if (!solved.has(key)) {
+        const { cell, candidates } = lights[index];
+        const free = candidates.filter((shadow) => !contested.includes(shadow));
+        const plans = getHoldableGroups(city, free, city[cell].card.rank).map((group) => [
+          ...group.cells.map((shadow) => [shadow, cell]),
+          ...holdMost(index + 1, [...contested, ...group.cells]),
+        ]);
+        solved.set(key, plans.reduce((best, plan) => (plan.length > best.length ? plan : best)));
+      }
+      return solved.get(key);
     }
 
-    city.forEach(({ state }, cell) => {
-      if (state === 'revealed') tryToHold(cell, new Set());
-    });
-    return holders;
+    return new Map(holdMost(0, []));
   }
 
   const countUnheld = (game) =>
     game.city.filter(({ state }) => state === 'revealed').length - assignHolders(game.city).size;
 
-  const getUnheldCost = (game) => countUnheld(game) * EMBERS_PER_UNHELD_SHADOW;
+  const getUnheldCost = (game) => countUnheld(game) * COST_PER_UNHELD_SHADOW;
+
+  /** An Ember is worth its rank when paying. */
+  const getWorth = (cards) => cards.reduce((total, { rank }) => total + rank, 0);
 
   function canStrike(game, cell) {
     const { card, state } = game.city[cell];
@@ -118,19 +138,18 @@ globalThis.BeforeDawn = (() => {
       city: game.city.map((spot) => (spot.state === 'hidden' ? { ...spot, state: 'revealed' } : spot)),
     };
     const cost = getUnheldCost(revealed);
-    const score = game.embers.length - cost;
-    return endGame(revealed, { isWin: score >= 0, reason: 'dawn', cost, score: Math.max(0, score) });
+    const score = getWorth(game.embers) - cost;
+    return endGame(revealed, { isWin: score >= 0, reason: 'dawn', cost, score });
   }
 
   function finishTurn(game) {
-    if (countHidden(game) === HIDDEN_AT_DAWN) return breakDawn(game);
-    if (game.stock.length === 0) return endGame(game, { isWin: false, reason: 'stock', cost: 0, score: 0 });
-    return { ...game, phase: 'turn', debt: 0 };
+    return game.stock.length === 0 ? breakDawn(game) : { ...game, phase: 'turn', debt: 0 };
   }
 
   function demandEmbers(game, debt) {
-    if (debt > game.embers.length) return endGame(game, { isWin: false, reason: 'embers', cost: debt, score: 0 });
-    if (debt === game.embers.length) return finishTurn(spendEmbers(game, [...game.embers.keys()]));
+    const worth = getWorth(game.embers);
+    if (debt > worth) return endGame(game, { isWin: false, reason: 'embers', cost: debt, score: worth - debt });
+    if (debt === worth) return finishTurn(spendEmbers(game, [...game.embers.keys()]));
     return debt === 0 ? finishTurn(game) : { ...game, phase: 'paying', debt };
   }
 
@@ -153,8 +172,25 @@ globalThis.BeforeDawn = (() => {
     return { game: demandEmbers(failed, debt), outcome: { isLit, shadow, debt } };
   }
 
+  /** Whether these Embers settle the debt. Paying too much is allowed; the excess is lost. */
+  const canPay = (game, emberIndices) =>
+    game.phase === 'paying' && getWorth(emberIndices.map((index) => game.embers[index])) >= game.debt;
+
+  /** The Embers that settle the debt with the least excess, using as few cards as possible. */
+  function suggestPayment(game) {
+    const fewestByWorth = new Map([[0, []]]);
+    game.embers.forEach(({ rank }, index) => {
+      [...fewestByWorth].forEach(([worth, indices]) => {
+        const known = fewestByWorth.get(worth + rank);
+        if (!known || known.length > indices.length + 1) fewestByWorth.set(worth + rank, [...indices, index]);
+      });
+    });
+    const closestWorth = Math.min(...[...fewestByWorth.keys()].filter((worth) => worth >= game.debt));
+    return fewestByWorth.get(closestWorth);
+  }
+
   function payDebt(game, emberIndices) {
-    if (game.phase !== 'paying' || emberIndices.length !== game.debt) throw new Error('Wrong number of Embers paid');
+    if (!canPay(game, emberIndices)) throw new Error('These Embers do not cover the debt');
     return finishTurn(spendEmbers(game, emberIndices));
   }
 
@@ -193,8 +229,8 @@ globalThis.BeforeDawn = (() => {
   }
 
   return {
-    COLOURS, RANKS, HIDDEN_AT_DAWN, EMBERS_PER_UNHELD_SHADOW,
-    beats, createGame, getLantern, countHidden, countUnheld, getUnheldCost, assignHolders, getNeighbours, canStrike, canCarry,
-    strike, payDebt, kindle, carry, getUnseenCards, forecastStrike,
+    COLOURS, RANKS, COST_PER_UNHELD_SHADOW,
+    beats, createGame, getLantern, countHidden, countUnheld, getUnheldCost, getWorth, assignHolders, getNeighbours, canStrike, canCarry,
+    strike, canPay, suggestPayment, payDebt, kindle, carry, getUnseenCards, forecastStrike,
   };
 })();
